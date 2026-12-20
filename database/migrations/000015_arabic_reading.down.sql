@@ -1,0 +1,1 @@
+DELETE From deacons.skills where skill ='قراءة عربي';
