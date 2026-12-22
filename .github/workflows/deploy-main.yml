@@ -68,19 +68,26 @@ jobs:
 
     - name: Upload migrations folder
       run: |
+        # clear leftovers from a failed run, otherwise scp would nest migrations/migrations
+        ssh -i ~/.ssh/deploy_key ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "rm -rf ~/migrations"
         scp -i ~/.ssh/deploy_key -r database/migrations ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:~/migrations
 
     - name: Move files and run migrations
       run: |
         ssh -i ~/.ssh/deploy_key ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} "
+          set -e
+          # always bring the service back up, even if a step below fails
+          trap 'sudo systemctl start deacons' EXIT
           sudo mv ~/app /var/www/deacons/app
           sudo mv ~/migrate /var/www/deacons/migrate
           sudo rm -rf /var/www/deacons/migrations
           sudo mv ~/migrations /var/www/deacons/migrations
-          sudo chown -R webapp:webapp /var/www/deacons
-          sudo chmod +x /var/www/deacons/app /var/www/deacons/migrate
-          cd /var/www/deacons && (set -a; source /etc/default/deacons; set +a; ./migrate up)
-          sudo systemctl start deacons
+          # code is owned by root and only readable by the app's own user (deacons)
+          sudo chown -R root:deacons /var/www/deacons
+          sudo chmod -R u=rwX,g=rX,o= /var/www/deacons
+          sudo chmod 750 /var/www/deacons/app /var/www/deacons/migrate
+          # runs ./migrate as the deacons user with the env from /etc/default/deacons (root-only).
+          sudo -n sudo -n /usr/local/sbin/deacons-migrate up
         "
 
     - name: Verify deployment
